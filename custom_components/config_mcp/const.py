@@ -49,6 +49,9 @@ CONF_HELPERS_DELETE = "helpers_delete"
 # Logs (MCP only - for debugging/verification)
 CONF_LOGS_READ = "logs_read"
 
+# Recorded history, logbook and long-term statistics (MCP only, read-only)
+CONF_HISTORY_READ = "history_read"
+
 # Categories (for organizing automations, scripts, etc.)
 CONF_CATEGORIES_READ = "categories_read"
 CONF_CATEGORIES_CREATE = "categories_create"
@@ -175,6 +178,8 @@ DEFAULT_OPTIONS = {
     CONF_HELPERS_DELETE: False,
     # Logs - disabled by default for security
     CONF_LOGS_READ: False,
+    # History and statistics - read-only, enabled by default like discovery
+    CONF_HISTORY_READ: True,
     # Categories - read enabled, write disabled by default
     CONF_CATEGORIES_READ: True,
     CONF_CATEGORIES_CREATE: False,

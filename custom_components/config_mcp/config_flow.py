@@ -42,6 +42,7 @@ from .const import (
     CONF_LABELS_READ,
     CONF_LABELS_UPDATE,
     CONF_LOGS_READ,
+    CONF_HISTORY_READ,
     CONF_MCP_ALLOWED_USERS,
     CONF_MCP_OAUTH_ENABLED,
     CONF_MCP_SERVER,
@@ -326,6 +327,12 @@ class HaCrudOptionsFlow(OptionsFlow):
         schema_dict[vol.Required(
             CONF_LOGS_READ,
             default=self._options.get(CONF_LOGS_READ, False),
+        )] = bool
+
+        # Recorded history, logbook and long-term statistics (read-only)
+        schema_dict[vol.Required(
+            CONF_HISTORY_READ,
+            default=self._options.get(CONF_HISTORY_READ, True),
         )] = bool
 
         return self.async_show_form(

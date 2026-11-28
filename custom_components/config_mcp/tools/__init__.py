@@ -16,7 +16,8 @@ Structure:
     ├── services.py      # Service tools
     ├── automations.py   # Automation CRUD tools
     ├── scripts.py       # Script CRUD tools
-    └── scenes.py        # Scene CRUD tools
+    ├── scenes.py        # Scene CRUD tools
+    └── history.py       # History, logbook and statistics (read-only)
 
 Usage:
     # In mcp_server.py or __init__.py:
@@ -49,6 +50,7 @@ TOOL_MODULES = [
     "logs",
     "categories",  # Categories and labels for organization
     "helpers",  # Input helpers (input_boolean, input_number, etc.)
+    "history",  # Recorded history, logbook, long-term statistics (read-only)
 ]
 
 
