@@ -1,10 +1,10 @@
 {
   "domain": "config_mcp",
   "name": "Configuration MCP Server",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "documentation": "https://github.com/keith-gamble/config-mcp",
   "dependencies": ["lovelace", "http"],
-  "after_dependencies": ["hass_oidc_auth"],
+  "after_dependencies": ["hass_oidc_auth", "recorder", "logbook"],
   "codeowners": ["@keith-gamble"],
   "iot_class": "local_push",
   "integration_type": "service",

@@ -15,6 +15,7 @@ A Home Assistant custom component that exposes an MCP (Model Context Protocol) s
 - **System Discovery** - Query entities, devices, areas, floors, integrations, and services
 - **Categories & Labels** - Manage categories and labels for organizing automations/scripts
 - **Log Reading** - Access Home Assistant logs for debugging
+- **History & Statistics** - Read recorded state history, the logbook and long-term statistics (read-only)
 - **OAuth Support** - Browser-based authentication for MCP clients (requires hass-oidc-auth)
 - **Granular Permissions** - Enable/disable each capability independently
 
@@ -153,6 +154,18 @@ Then run `/mcp` in Claude Code and select "Authenticate" to login via browser.
 |------|-------------|
 | `ha_get_logs` | Get recent log entries |
 | `ha_get_error_logs` | Get error/warning logs |
+
+### History & Statistics (read-only)
+| Tool | Description |
+|------|-------------|
+| `ha_get_recorder_info` | How far back state history and long-term statistics go, and the retention setting |
+| `ha_get_history` | State changes of entities over a time range, with a numeric summary |
+| `ha_get_logbook` | Logbook entries over a time range, optionally per entity or device |
+| `ha_list_statistic_ids` | Which entities have long-term statistics, with unit and mean/sum type |
+| `ha_get_statistics` | Long-term statistics rows by 5minute, hour, day, week or month, with unit conversion |
+| `ha_get_statistic_summary` | One statistic over a whole range: time-weighted mean, min, max, change |
+
+State history and the logbook only reach back the recorder's `purge_keep_days` (10 days by default). Long-term statistics are kept indefinitely as hourly rows, for entities with a `state_class`, so questions about last month or last winter go to the statistics tools. Controlled by the **Enable History and Statistics** option (on by default; MCP only, no REST endpoint).
 
 ## REST API
 
