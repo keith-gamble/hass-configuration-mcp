@@ -16,6 +16,9 @@ A Home Assistant custom component that exposes an MCP (Model Context Protocol) s
 - **Categories & Labels** - Manage categories and labels for organizing automations/scripts
 - **Log Reading** - Access Home Assistant logs for debugging
 - **History & Statistics** - Read recorded state history, the logbook and long-term statistics (read-only)
+- **Devices, Entities & Areas** - Rename devices and entities, put them in areas, create and edit areas and floors
+- **Integrations** - Add integrations, accept discovered devices, change an integration's options (such as a UI group's members), reload or delete it
+- **Service Calls** - Call any service to control devices directly
 - **OAuth Support** - Browser-based authentication for MCP clients (requires hass-oidc-auth)
 - **Granular Permissions** - Enable/disable each capability independently
 
@@ -167,6 +170,34 @@ Then run `/mcp` in Claude Code and select "Authenticate" to login via browser.
 
 State history and the logbook only reach back the recorder's `purge_keep_days` (10 days by default). Long-term statistics are kept indefinitely as hourly rows, for entities with a `state_class`, so questions about last month or last winter go to the statistics tools. Controlled by the **Enable History and Statistics** option (on by default; MCP only, no REST endpoint).
 
+### Devices, Entities, Areas & Floors
+| Tool | Description |
+|------|-------------|
+| `ha_update_device` | Rename a device, move it to an area, set labels, disable or enable it |
+| `ha_update_entity` | Rename an entity, change its entity_id or icon, set its area, labels or aliases, hide or disable it |
+| `ha_create_area` / `ha_update_area` / `ha_delete_area` | Manage areas |
+| `ha_create_floor` / `ha_update_floor` / `ha_delete_floor` | Manage floors |
+
+Controlled by the **Enable Device, Entity and Area Editing** option (off by default). Only entities with a unique ID can be changed; YAML-only entities report where they must be edited instead.
+
+### Integrations (admin only)
+| Tool | Description |
+|------|-------------|
+| `ha_list_config_entries` / `ha_get_config_entry` | Configured integrations and helpers, with options (stored data is shown as keys only) |
+| `ha_list_config_flows` | Setup flows in progress, including discovered devices waiting to be added |
+| `ha_start_config_flow` / `ha_config_flow_step` / `ha_abort_config_flow` | Add an integration or accept a discovered device, one form at a time |
+| `ha_start_options_flow` / `ha_options_flow_step` | An integration's Configure screen, e.g. a UI group's members |
+| `ha_reload_config_entry` / `ha_delete_config_entry` | Reload or remove an integration instance |
+
+Listing is covered by **System Discovery > Integrations**. Everything that changes something needs the **Enable Integration Management** option (off by default) and an admin user.
+
+### Service Calls (admin only)
+| Tool | Description |
+|------|-------------|
+| `ha_call_service` | Call any service with a target and data; returns the targeted entities' new states and any service response |
+
+Controlled by the **Enable Service Calls** option (off by default).
+
 ## REST API
 
 All endpoints are available at `/api/config_mcp/`:
@@ -202,7 +233,7 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \
 
 After installation, configure via Settings > Integrations > Configuration MCP Server > Configure:
 
-1. **MCP Server** - Enable/disable MCP server, OAuth, and log reading
+1. **MCP Server** - Enable/disable MCP server, OAuth, log reading, history, device/entity/area editing, integration management and service calls
 2. **System Discovery** - Enable/disable entity, device, area, integration, and service discovery
 3. **Lovelace Dashboards** - Granular read/create/update/delete permissions
 4. **Automations** - Granular read/create/update/delete permissions

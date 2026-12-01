@@ -17,7 +17,9 @@ Structure:
     ├── automations.py   # Automation CRUD tools
     ├── scripts.py       # Script CRUD tools
     ├── scenes.py        # Scene CRUD tools
-    └── history.py       # History, logbook and statistics (read-only)
+    ├── history.py       # History, logbook and statistics (read-only)
+    ├── registry.py      # Device/entity/area/floor registry edits
+    └── config_entries.py # Integration setup and options flows
 
 Usage:
     # In mcp_server.py or __init__.py:
@@ -51,6 +53,8 @@ TOOL_MODULES = [
     "categories",  # Categories and labels for organization
     "helpers",  # Input helpers (input_boolean, input_number, etc.)
     "history",  # Recorded history, logbook, long-term statistics (read-only)
+    "registry",  # Rename devices/entities, assign areas, manage areas and floors
+    "config_entries",  # Integrations: setup/options flows, reload, delete
 ]
 
 

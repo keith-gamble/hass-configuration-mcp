@@ -75,14 +75,20 @@
           "mcp_oauth_enabled": "Enable OAuth Authentication",
           "mcp_allowed_users": "Allowed Non-Admin Users",
           "logs_read": "Enable Log Reading",
-          "history_read": "Enable History and Statistics"
+          "history_read": "Enable History and Statistics",
+          "registry_write": "Enable Device, Entity and Area Editing",
+          "config_entries_manage": "Enable Integration Management",
+          "services_call": "Enable Service Calls"
         },
         "data_description": {
           "mcp_server": "Exposes 36+ tools for dashboards, automations, scripts, scenes, entities, devices, areas, integrations, services, and logs via MCP protocol",
           "mcp_oauth_enabled": "Allow browser-based OAuth login via the /mcp command in Claude Code. Requires hass-oidc-auth integration.",
           "mcp_allowed_users": "Admins can always use the MCP server. Non-admin users listed here can also use it, for configuration changes only: they cannot trigger automations, run or stop scripts, or activate scenes.",
           "logs_read": "Allow MCP clients to read Home Assistant logs for debugging and verification",
-          "history_read": "Allow MCP clients to read recorded state history, the logbook and long-term statistics (read-only)"
+          "history_read": "Allow MCP clients to read recorded state history, the logbook and long-term statistics (read-only)",
+          "registry_write": "Allow MCP clients to rename devices and entities, move them between areas, and create, change or delete areas and floors",
+          "config_entries_manage": "Allow admin MCP clients to add integrations, accept discovered devices, change integration options (such as a group's members), reload and delete integrations",
+          "services_call": "Allow admin MCP clients to call any service, which controls devices directly"
         }
       },
       "automations": {
