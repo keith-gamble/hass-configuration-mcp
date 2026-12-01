@@ -8,8 +8,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant, SupportsResponse
 
+from ..const import CONF_SERVICES_CALL
 from ..mcp_registry import mcp_tool
 
 _LOGGER = logging.getLogger(__name__)
@@ -135,4 +136,65 @@ async def get_service(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[st
         except Exception:
             pass
 
+    return result
+
+
+@mcp_tool(
+    name="ha_call_service",
+    description=(
+        "Call any Home Assistant service (action), e.g. light.turn_on, switch.toggle, "
+        "fan.set_percentage, homeassistant.reload_config_entry. Waits for it to finish and "
+        "returns the new state of each targeted entity, plus the service's response when it "
+        "returns one. Use ha_get_service for a service's fields."
+    ),
+    schema={
+        "type": "object",
+        "properties": {
+            "domain": {"type": "string", "description": "Service domain, e.g. 'switch'"},
+            "service": {"type": "string", "description": "Service name, e.g. 'turn_on'"},
+            "target": {
+                "type": "object",
+                "description": "entity_id, device_id, area_id, floor_id or label_id (string or list)",
+            },
+            "data": {"type": "object", "description": "Service fields, e.g. {\"brightness_pct\": 50}"},
+        },
+        "required": ["domain", "service"],
+    },
+    permission=CONF_SERVICES_CALL,
+)
+async def call_service(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Call a service and report the targeted entities' states afterwards."""
+    domain = arguments["domain"]
+    service = arguments["service"]
+    if not hass.services.has_service(domain, service):
+        raise ValueError(f"Service '{domain}.{service}' not found (use ha_list_domain_services)")
+
+    target = arguments.get("target") or None
+    data = dict(arguments.get("data") or {})
+    supports = hass.services.supports_response(domain, service)
+    wants_response = supports != SupportsResponse.NONE
+
+    response = await hass.services.async_call(
+        domain,
+        service,
+        service_data=data,
+        blocking=True,
+        context=Context(),
+        target=target,
+        return_response=wants_response,
+    )
+
+    result: dict[str, Any] = {"called": f"{domain}.{service}"}
+    if wants_response and response is not None:
+        result["response"] = response
+
+    entity_ids = (target or {}).get("entity_id") or data.get("entity_id")
+    if isinstance(entity_ids, str):
+        entity_ids = [e.strip() for e in entity_ids.split(",")]
+    if entity_ids:
+        states = {}
+        for entity_id in entity_ids:
+            state = hass.states.get(entity_id)
+            states[entity_id] = state.state if state else "not found"
+        result["states"] = states
     return result

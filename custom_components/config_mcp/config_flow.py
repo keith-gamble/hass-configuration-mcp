@@ -43,6 +43,9 @@ from .const import (
     CONF_LABELS_UPDATE,
     CONF_LOGS_READ,
     CONF_HISTORY_READ,
+    CONF_CONFIG_ENTRIES_MANAGE,
+    CONF_REGISTRY_WRITE,
+    CONF_SERVICES_CALL,
     CONF_MCP_ALLOWED_USERS,
     CONF_MCP_OAUTH_ENABLED,
     CONF_MCP_SERVER,
@@ -333,6 +336,24 @@ class HaCrudOptionsFlow(OptionsFlow):
         schema_dict[vol.Required(
             CONF_HISTORY_READ,
             default=self._options.get(CONF_HISTORY_READ, True),
+        )] = bool
+
+        # Registry edits: names, areas, floors, labels on devices and entities
+        schema_dict[vol.Required(
+            CONF_REGISTRY_WRITE,
+            default=self._options.get(CONF_REGISTRY_WRITE, False),
+        )] = bool
+
+        # Integrations: add, configure, reload, delete (admins only)
+        schema_dict[vol.Required(
+            CONF_CONFIG_ENTRIES_MANAGE,
+            default=self._options.get(CONF_CONFIG_ENTRIES_MANAGE, False),
+        )] = bool
+
+        # Call any service, i.e. control devices (admins only)
+        schema_dict[vol.Required(
+            CONF_SERVICES_CALL,
+            default=self._options.get(CONF_SERVICES_CALL, False),
         )] = bool
 
         return self.async_show_form(

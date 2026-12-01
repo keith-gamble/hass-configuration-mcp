@@ -52,6 +52,15 @@ CONF_LOGS_READ = "logs_read"
 # Recorded history, logbook and long-term statistics (MCP only, read-only)
 CONF_HISTORY_READ = "history_read"
 
+# Registries: rename devices and entities, assign areas, create areas and floors
+CONF_REGISTRY_WRITE = "registry_write"
+
+# Integration config entries: setup and options flows, reload, delete (admin-only)
+CONF_CONFIG_ENTRIES_MANAGE = "config_entries_manage"
+
+# Call any service, i.e. control devices directly (admin-only)
+CONF_SERVICES_CALL = "services_call"
+
 # Categories (for organizing automations, scripts, etc.)
 CONF_CATEGORIES_READ = "categories_read"
 CONF_CATEGORIES_CREATE = "categories_create"
@@ -133,6 +142,14 @@ MCP_ADMIN_ONLY_TOOLS = frozenset(
         "ha_run_script",
         "ha_stop_script",
         "ha_activate_scene",
+        "ha_call_service",
+        "ha_reload_config_entry",
+        "ha_delete_config_entry",
+        "ha_start_config_flow",
+        "ha_config_flow_step",
+        "ha_abort_config_flow",
+        "ha_start_options_flow",
+        "ha_options_flow_step",
     }
 )
 
@@ -180,6 +197,10 @@ DEFAULT_OPTIONS = {
     CONF_LOGS_READ: False,
     # History and statistics - read-only, enabled by default like discovery
     CONF_HISTORY_READ: True,
+    # Registry edits, integration management and service calls - off by default
+    CONF_REGISTRY_WRITE: False,
+    CONF_CONFIG_ENTRIES_MANAGE: False,
+    CONF_SERVICES_CALL: False,
     # Categories - read enabled, write disabled by default
     CONF_CATEGORIES_READ: True,
     CONF_CATEGORIES_CREATE: False,
@@ -293,4 +314,4 @@ DATA_AUTOMATIONS_COMPONENT = f"{DOMAIN}_automations_component"
 # MCP Server configuration
 API_BASE_PATH_MCP = "/api/config_mcp/mcp"
 MCP_SERVER_NAME = "config-mcp"
-MCP_SERVER_VERSION = "1.2.2"
+MCP_SERVER_VERSION = "1.4.0"
