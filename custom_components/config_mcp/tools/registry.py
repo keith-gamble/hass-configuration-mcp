@@ -417,33 +417,46 @@ async def update_entity(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[
 @mcp_tool(
     name="ha_remove_entity",
     description=(
-        "Remove an entity from the entity registry, the way Settings > Entities > Remove does. "
+        "Remove entities from the entity registry, the way Settings > Entities > Remove does. "
         "Only for entities their integration no longer provides: ones with no current state or "
         "a 'restored' state (left behind after a rename, an integration change or a removed "
-        "device). A live entity is refused - disable it instead, or its integration would just "
-        "add it back."
+        "device). Live entities are refused - disable them instead, or their integration would "
+        "just add them back. Give entity_id, or entity_ids for several at once (max 500); each "
+        "is checked on its own and the result lists removed and refused ones."
     ),
     schema={
         "type": "object",
         "properties": {
             "entity_id": {"type": "string", "description": "Entity ID to remove"},
+            "entity_ids": {**_STRING_LIST, "description": "Several entity IDs to remove (max 500)"},
         },
-        "required": ["entity_id"],
     },
     permission=CONF_REGISTRY_WRITE,
 )
 async def remove_entity(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Remove an orphaned entity registry entry."""
+    """Remove orphaned entity registry entries."""
+    ids = list(arguments.get("entity_ids") or [])
+    if arguments.get("entity_id"):
+        ids.insert(0, arguments["entity_id"])
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        raise ValueError("Give entity_id or entity_ids")
+    if len(ids) > 500:
+        raise ValueError("At most 500 entities per call")
     registry = er.async_get(hass)
-    entity_id = arguments["entity_id"]
-    entry = registry.async_get(entity_id)
-    if entry is None:
-        raise ValueError(f"Entity '{entity_id}' is not in the entity registry")
-    state = hass.states.get(entity_id)
-    if state is not None and not state.attributes.get("restored"):
-        raise ValueError(
-            f"Entity '{entity_id}' is provided by its integration ({entry.platform}); "
-            "only orphaned entities can be removed - disable it instead"
-        )
-    registry.async_remove(entity_id)
-    return {"removed": entity_id, "platform": entry.platform}
+    removed: list[str] = []
+    refused: dict[str, str] = {}
+    for entity_id in ids:
+        entry = registry.async_get(entity_id)
+        if entry is None:
+            refused[entity_id] = "not in the entity registry"
+            continue
+        state = hass.states.get(entity_id)
+        if state is not None and not state.attributes.get("restored"):
+            refused[entity_id] = f"provided by its integration ({entry.platform}); disable it instead"
+            continue
+        registry.async_remove(entity_id)
+        removed.append(entity_id)
+    if len(ids) == 1 and refused:
+        raise ValueError(f"Entity '{ids[0]}': {refused[ids[0]]}")
+    return {"removed": removed, "refused": refused}
