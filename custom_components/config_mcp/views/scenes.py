@@ -86,10 +86,21 @@ def _format_scene(entity, include_config: bool = False) -> dict[str, Any]:
 
     if include_config:
         # Include the raw config if available
-        if hasattr(entity, "scene_config") and entity.scene_config:
-            result["config"] = entity.scene_config
-        elif hasattr(entity, "_config") and entity._config:
-            result["config"] = entity._config
+        config = getattr(entity, "scene_config", None) or getattr(entity, "_config", None)
+        if isinstance(config, dict):
+            result["config"] = config
+        elif config is not None:
+            # HA 2026.x: SceneConfig(id, name, icon, states={entity_id: State})
+            states = getattr(config, "states", None) or {}
+            result["config"] = {
+                "id": getattr(config, "id", None),
+                "name": getattr(config, "name", None),
+                "icon": getattr(config, "icon", None),
+                "entities": {
+                    eid: {"state": st.state, **dict(st.attributes)} if hasattr(st, "state") else st
+                    for eid, st in states.items()
+                },
+            }
 
     return result
 

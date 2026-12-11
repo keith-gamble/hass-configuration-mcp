@@ -426,14 +426,20 @@ async def find_entity_usage_in_scenes(
             config = entity._config
 
         if config:
-            # Scenes store entities directly as a dict
-            entities_dict = config.get("entities", {})
+            # HA 2026.x keeps scene config as a SceneConfig named tuple (states
+            # dict, attributes); older versions used a plain dict.
+            if isinstance(config, dict):
+                entities_dict = config.get("entities", {})
+                conf_id, conf_name = config.get("id"), config.get("name")
+            else:
+                entities_dict = getattr(config, "states", None) or getattr(config, "entities", None) or {}
+                conf_id, conf_name = getattr(config, "id", None), getattr(config, "name", None)
             if entity_id in entities_dict:
                 # Extract scene ID from entity_id (scene.my_scene -> my_scene)
                 scene_id = entity.entity_id.split(".", 1)[1] if "." in entity.entity_id else entity.entity_id
                 results.append({
-                    "id": config.get("id", scene_id),
-                    "name": config.get("name", entity.name or scene_id),
+                    "id": conf_id or scene_id,
+                    "name": conf_name or entity.name or scene_id,
                     "entity_id": entity.entity_id,
                     "locations": ["entities"],
                 })

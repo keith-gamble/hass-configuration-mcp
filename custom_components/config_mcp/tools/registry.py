@@ -83,6 +83,24 @@ def _device_dict(device: dr.DeviceEntry) -> dict[str, Any]:
     }
 
 
+# HA 2026.11+ keeps a sentinel in entity aliases meaning "the entity's name
+# is also an alias". Older versions have no such sentinel.
+_COMPUTED_NAME = getattr(er, "COMPUTED_NAME", None)
+
+
+def _entity_aliases(entry: er.RegistryEntry) -> list[str]:
+    return sorted(a for a in entry.aliases if isinstance(a, str))
+
+
+def _new_entity_aliases(entry: er.RegistryEntry, aliases: list[str]) -> Any:
+    """Aliases in the form this HA version's entity registry expects."""
+    wanted = list(dict.fromkeys(a for a in aliases if a))
+    if _COMPUTED_NAME is None:
+        return set(wanted)
+    keep_name = _COMPUTED_NAME in entry.aliases
+    return ([_COMPUTED_NAME] if keep_name else []) + wanted
+
+
 def _entity_dict(entry: er.RegistryEntry) -> dict[str, Any]:
     return {
         "entity_id": entry.entity_id,
@@ -92,7 +110,7 @@ def _entity_dict(entry: er.RegistryEntry) -> dict[str, Any]:
         "area_id": entry.area_id,
         "device_id": entry.device_id,
         "labels": sorted(entry.labels),
-        "aliases": sorted(entry.aliases),
+        "aliases": _entity_aliases(entry),
         "hidden_by": entry.hidden_by,
         "disabled_by": entry.disabled_by,
         "platform": entry.platform,
@@ -358,7 +376,8 @@ async def update_entity(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[
     """Update an entity registry entry."""
     registry = er.async_get(hass)
     entity_id = arguments["entity_id"]
-    if registry.async_get(entity_id) is None:
+    current = registry.async_get(entity_id)
+    if current is None:
         raise ValueError(
             f"Entity '{entity_id}' is not in the entity registry (it has no unique ID), so it "
             "can only be changed where it is defined (YAML)"
@@ -381,7 +400,7 @@ async def update_entity(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[
         _check_labels(hass, arguments["labels"])
         changes["labels"] = set(arguments["labels"])
     if "aliases" in arguments:
-        changes["aliases"] = set(arguments["aliases"])
+        changes["aliases"] = _new_entity_aliases(current, arguments["aliases"])
     if "hidden" in arguments:
         changes["hidden_by"] = er.RegistryEntryHider.USER if arguments["hidden"] else None
     if "disabled" in arguments:
@@ -393,3 +412,38 @@ async def update_entity(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[
         )
     entry = registry.async_update_entity(entity_id, **changes)
     return _entity_dict(entry)
+
+
+@mcp_tool(
+    name="ha_remove_entity",
+    description=(
+        "Remove an entity from the entity registry, the way Settings > Entities > Remove does. "
+        "Only for entities their integration no longer provides: ones with no current state or "
+        "a 'restored' state (left behind after a rename, an integration change or a removed "
+        "device). A live entity is refused - disable it instead, or its integration would just "
+        "add it back."
+    ),
+    schema={
+        "type": "object",
+        "properties": {
+            "entity_id": {"type": "string", "description": "Entity ID to remove"},
+        },
+        "required": ["entity_id"],
+    },
+    permission=CONF_REGISTRY_WRITE,
+)
+async def remove_entity(hass: HomeAssistant, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Remove an orphaned entity registry entry."""
+    registry = er.async_get(hass)
+    entity_id = arguments["entity_id"]
+    entry = registry.async_get(entity_id)
+    if entry is None:
+        raise ValueError(f"Entity '{entity_id}' is not in the entity registry")
+    state = hass.states.get(entity_id)
+    if state is not None and not state.attributes.get("restored"):
+        raise ValueError(
+            f"Entity '{entity_id}' is provided by its integration ({entry.platform}); "
+            "only orphaned entities can be removed - disable it instead"
+        )
+    registry.async_remove(entity_id)
+    return {"removed": entity_id, "platform": entry.platform}
