@@ -3,8 +3,8 @@
 This module provides HTTP endpoints that implement the MCP Streamable HTTP
 transport protocol, allowing MCP clients to connect to the config_mcp MCP server.
 
-The implementation follows Home Assistant's mcp_server component pattern,
-using anyio memory streams to bridge HTTP transport with the MCP SDK.
+The endpoint is stateless: each POST carries one JSON-RPC message, answered
+by mcp_server.handle_jsonrpc without the MCP SDK.
 
 OAuth Support:
 When hass-oidc-auth is installed and OAuth is enabled, this module also
@@ -17,15 +17,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from dataclasses import dataclass
 from http import HTTPStatus
-from typing import Any
 
-import anyio
 from aiohttp import web
-from mcp.server import Server
-from mcp.shared.message import SessionMessage
-from mcp.types import JSONRPCMessage
 
 from homeassistant.auth.models import User
 from homeassistant.components.http import HomeAssistantView
@@ -39,46 +33,12 @@ from .const import (
     MCP_ADMIN_ONLY_TOOLS,
     OAUTH_METADATA_PATH,
 )
-from .mcp_server import create_mcp_server
+from .mcp_server import handle_jsonrpc
 
 _LOGGER = logging.getLogger(__name__)
 
 # Request timeout in seconds
 REQUEST_TIMEOUT = 60
-
-
-@dataclass
-class Streams:
-    """Paired streams for MCP communication.
-
-    The MCP server reads from read_stream and writes to write_stream.
-    HTTP handlers write to read_stream_writer and read from write_stream_reader.
-    """
-
-    read_stream: anyio.abc.ObjectReceiveStream[SessionMessage | Exception]
-    read_stream_writer: anyio.abc.ObjectSendStream[SessionMessage | Exception]
-    write_stream: anyio.abc.ObjectSendStream[SessionMessage]
-    write_stream_reader: anyio.abc.ObjectReceiveStream[SessionMessage]
-
-
-def create_streams() -> Streams:
-    """Create paired memory streams for MCP communication."""
-    # Client -> Server stream
-    read_stream_writer, read_stream = anyio.create_memory_object_stream[
-        SessionMessage | Exception
-    ](max_buffer_size=0)
-
-    # Server -> Client stream
-    write_stream, write_stream_reader = anyio.create_memory_object_stream[
-        SessionMessage
-    ](max_buffer_size=0)
-
-    return Streams(
-        read_stream=read_stream,
-        read_stream_writer=read_stream_writer,
-        write_stream=write_stream,
-        write_stream_reader=write_stream_reader,
-    )
 
 
 class MCPOAuthMetadataView(HomeAssistantView):
@@ -334,61 +294,18 @@ class MCPStreamableView(HomeAssistantView):
                 )
 
         try:
-            # Create the MCP server
-            server = create_mcp_server(self._hass)
-
-            # Get initialization options (run in executor to avoid blocking)
-            init_options = await self._hass.async_add_executor_job(
-                server.create_initialization_options
-            )
-
-            # Create streams for this request
-            streams = create_streams()
-
-            # Parse the incoming message
-            message = _parse_message(body)
-
             async with asyncio.timeout(REQUEST_TIMEOUT):
-                async with anyio.create_task_group() as tg:
-                    # Start the server in the background (stateless mode)
-                    async def run_server() -> None:
-                        try:
-                            await server.run(
-                                streams.read_stream,
-                                streams.write_stream,
-                                init_options,
-                                raise_exceptions=True,
-                                stateless=True,
-                            )
-                        except anyio.EndOfStream:
-                            pass
-                        except Exception as e:
-                            _LOGGER.debug("MCP server ended: %s", e)
-
-                    tg.start_soon(run_server)
-
-                    # Send the message to the server (wrapped in SessionMessage)
-                    session_message = SessionMessage(message=message)
-                    await streams.read_stream_writer.send(session_message)
-
-                    # Wait for response (only for requests, not notifications)
-                    if "id" in body:
-                        response_session_msg = await streams.write_stream_reader.receive()
-                        # Cancel the server task
-                        tg.cancel_scope.cancel()
-                        # Unwrap the response message
-                        payload = _serialize_message(response_session_msg.message)
-                        if not user.is_admin and method == "tools/list":
-                            tools = (payload.get("result") or {}).get("tools")
-                            if isinstance(tools, list):
-                                payload["result"]["tools"] = [
-                                    t for t in tools if t.get("name") not in MCP_ADMIN_ONLY_TOOLS
-                                ]
-                        return web.json_response(payload)
-                    else:
-                        # Notification - no response expected
-                        tg.cancel_scope.cancel()
-                        return web.Response(status=HTTPStatus.ACCEPTED)
+                payload = await handle_jsonrpc(self._hass, body)
+            if payload is None:
+                # Notification - no response expected
+                return web.Response(status=HTTPStatus.ACCEPTED)
+            if not user.is_admin and method == "tools/list":
+                tools = (payload.get("result") or {}).get("tools")
+                if isinstance(tools, list):
+                    payload["result"]["tools"] = [
+                        t for t in tools if t.get("name") not in MCP_ADMIN_ONLY_TOOLS
+                    ]
+            return web.json_response(payload)
 
         except asyncio.TimeoutError:
             return self.json_message(
@@ -402,41 +319,3 @@ class MCPStreamableView(HomeAssistantView):
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
 
-
-def _parse_message(data: dict[str, Any]) -> JSONRPCMessage:
-    """Parse a JSON-RPC message from raw data.
-
-    Args:
-        data: The raw message dict
-
-    Returns:
-        Parsed JSONRPCMessage (with root wrapper)
-    """
-    from pydantic import TypeAdapter
-
-    # Use TypeAdapter to properly parse into JSONRPCMessage with root wrapper
-    adapter = TypeAdapter(JSONRPCMessage)
-    return adapter.validate_python(data)
-
-
-def _serialize_message(message: JSONRPCMessage) -> dict[str, Any]:
-    """Serialize a JSONRPCMessage to a dict for JSON response.
-
-    Args:
-        message: The message to serialize
-
-    Returns:
-        Dict representation
-    """
-    if hasattr(message, "model_dump"):
-        return message.model_dump(exclude_none=True, by_alias=True)
-    elif hasattr(message, "dict"):
-        return message.dict(exclude_none=True, by_alias=True)
-    else:
-        # Fallback
-        return {
-            "jsonrpc": "2.0",
-            "id": getattr(message, "id", None),
-            "result": getattr(message, "result", None),
-            "error": getattr(message, "error", None),
-        }

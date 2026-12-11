@@ -14,15 +14,13 @@ import json
 import logging
 from typing import Any
 
-from mcp.server import Server
-from mcp.types import TextContent, Tool
-
 from homeassistant.core import HomeAssistant
 
 from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
     MCP_SERVER_NAME,
+    MCP_SERVER_VERSION,
 )
 from .mcp_registry import get_registered_tools, call_tool as registry_call_tool
 
@@ -65,66 +63,113 @@ def check_permission(hass: HomeAssistant, permission: str) -> bool:
     return options.get(permission, False)
 
 
-def create_mcp_server(hass: HomeAssistant) -> Server:
-    """Create and configure the MCP server with all registered tools.
+# Protocol revisions this endpoint answers. The client's requested revision is
+# echoed back when it is one of these; otherwise the newest is offered.
+SUPPORTED_PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 
-    This version uses the tool registry - tools self-register using the
-    @mcp_tool decorator in the tools/ package.
+# JSON-RPC error codes
+METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
 
-    Note: Tools are pre-registered at component startup (in async_setup_entry)
-    to avoid blocking the event loop. This function just uses them.
 
-    Args:
-        hass: Home Assistant instance
-
-    Returns:
-        Configured MCP Server instance
-    """
+def _ensure_tools_registered() -> None:
+    """Register the tools if startup did not (it normally does)."""
     from .mcp_registry import tool_count as get_tool_count
 
-    # Tools should already be registered at startup, just log the count
-    current_count = get_tool_count()
-    if current_count == 0:
-        # Fallback: if tools weren't pre-registered, do it now (will trigger warning)
+    if get_tool_count() == 0:
         _LOGGER.warning("MCP tools were not pre-registered, registering now (may block)")
         from .tools import register_all_tools
-        current_count = register_all_tools()
 
-    _LOGGER.debug("MCP server using %d registered tools", current_count)
+        register_all_tools()
 
-    server = Server(MCP_SERVER_NAME)
 
-    @server.list_tools()
-    async def list_tools() -> list[Tool]:
-        """Return list of available tools from the registry."""
-        tools = []
-        for tool_def in get_registered_tools():
-            tools.append(Tool(
-                name=tool_def.name,
-                description=tool_def.description,
-                inputSchema=tool_def.schema,
-            ))
-        return tools
+def list_tools() -> list[dict[str, Any]]:
+    """Return the registered tools in MCP wire format."""
+    _ensure_tools_registered()
+    return [
+        {
+            "name": tool_def.name,
+            "description": tool_def.description,
+            "inputSchema": tool_def.schema,
+        }
+        for tool_def in get_registered_tools()
+    ]
 
-    @server.call_tool()
-    async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
-        """Handle tool calls using the registry."""
-        try:
-            result = await registry_call_tool(
-                hass=hass,
-                name=name,
-                arguments=arguments,
-                check_permission=check_permission,
-            )
-            return [TextContent(type="text", text=json.dumps(result, default=str))]
-        except PermissionError as e:
-            _LOGGER.warning("Permission denied for MCP tool %s: %s", name, e)
-            return [TextContent(type="text", text=json.dumps({"error": str(e)}))]
-        except ValueError as e:
-            _LOGGER.warning("Invalid request for MCP tool %s: %s", name, e)
-            return [TextContent(type="text", text=json.dumps({"error": str(e)}))]
-        except Exception as e:
-            _LOGGER.exception("Error handling MCP tool call %s: %s", name, e)
-            return [TextContent(type="text", text=json.dumps({"error": str(e)}))]
 
-    return server
+async def call_tool(hass: HomeAssistant, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Run a tool and return an MCP CallToolResult in wire format."""
+    _ensure_tools_registered()
+    is_error = False
+    try:
+        result = await registry_call_tool(
+            hass=hass,
+            name=name,
+            arguments=arguments,
+            check_permission=check_permission,
+        )
+    except PermissionError as e:
+        _LOGGER.warning("Permission denied for MCP tool %s: %s", name, e)
+        result, is_error = {"error": str(e)}, True
+    except ValueError as e:
+        _LOGGER.warning("Invalid request for MCP tool %s: %s", name, e)
+        result, is_error = {"error": str(e)}, True
+    except Exception as e:  # noqa: BLE001 - reported to the client
+        _LOGGER.exception("Error handling MCP tool call %s: %s", name, e)
+        result, is_error = {"error": str(e)}, True
+    return {
+        "content": [{"type": "text", "text": json.dumps(result, default=str)}],
+        "isError": is_error,
+    }
+
+
+async def handle_jsonrpc(hass: HomeAssistant, message: dict[str, Any]) -> dict[str, Any] | None:
+    """Answer one JSON-RPC message of the MCP protocol (stateless).
+
+    The endpoint is stateless - every POST carries one message - so the MCP
+    methods it serves are answered directly rather than through the MCP SDK's
+    session machinery. That keeps this integration independent of the ``mcp``
+    package, whose server API changed incompatibly in 2.0 and which Home
+    Assistant pins for its own mcp_server integration.
+
+    Returns the response object, or None for a notification.
+    """
+    method = message.get("method")
+    params = message.get("params") or {}
+    if "id" not in message:
+        # Notifications (notifications/initialized, cancelled, ...) need no reply.
+        return None
+
+    def ok(result: dict[str, Any]) -> dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": message["id"], "result": result}
+
+    def err(code: int, text: str) -> dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": message["id"], "error": {"code": code, "message": text}}
+
+    if method == "initialize":
+        requested = params.get("protocolVersion")
+        version = (
+            requested if requested in SUPPORTED_PROTOCOL_VERSIONS else SUPPORTED_PROTOCOL_VERSIONS[-1]
+        )
+        return ok(
+            {
+                "protocolVersion": version,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": MCP_SERVER_NAME, "version": MCP_SERVER_VERSION},
+            }
+        )
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": list_tools()})
+    if method == "tools/call":
+        name = params.get("name")
+        if not isinstance(name, str):
+            return err(INVALID_PARAMS, "tools/call needs a tool name")
+        return ok(await call_tool(hass, name, params.get("arguments") or {}))
+    if method == "resources/list":
+        return ok({"resources": []})
+    if method == "resources/templates/list":
+        return ok({"resourceTemplates": []})
+    if method == "prompts/list":
+        return ok({"prompts": []})
+    return err(METHOD_NOT_FOUND, f"Method not found: {method}")
